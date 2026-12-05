@@ -32,7 +32,14 @@ export const getProductById = async (req, res) => {
 export const createProduct = async (req, res) => {
     const { name, price, description, discount } = req.body;
 
-    if (!name || !price || !description || !discount) {
+    if (!name
+        || typeof price !== "number"
+        || price <= 0
+        || !description
+        || typeof discount !== "number"
+        || discount < 0
+        || discount > 100
+    ) {
         res.status(400).send({ message: "Faltan campos requeridos" });
         return;
     }
