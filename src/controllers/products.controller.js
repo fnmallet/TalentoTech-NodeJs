@@ -32,10 +32,12 @@ export const getProductById = async (req, res) => {
 export const createProduct = async (req, res) => {
     const { name, price, description, discount } = req.body;
 
-    if (!name
+    if (!trim(name)
+        || typeof name !== "string"
         || typeof price !== "number"
         || price <= 0
-        || !description
+        || !trim(description)
+        || typeof description !== "string"
         || typeof discount !== "number"
         || discount < 0
         || discount > 100
