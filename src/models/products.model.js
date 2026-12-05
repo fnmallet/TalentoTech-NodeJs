@@ -37,6 +37,10 @@ export const createProduct = async (productData) => {
 
 export const deleteProduct = async (id) => {
     const productRef = doc(productsCollection, id);
+    const product = await getDoc(productRef);
+
+    if (!product.exists()) return null;
+
     await deleteDoc(productRef);
     return id;
 };
