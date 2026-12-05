@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Productos</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <main>
+        <header>
+            <a class="login-button" href="login.html">Iniciar sesión</a>
+            <span class="eyebrow">Catálogo</span>
+            <h1>Productos</h1>
+            <p>Explorá nuestra lista de productos.</p>
+        </header>
+
+        <section id="create-product" hidden aria-labelledby="create-title">
+            <h2 id="create-title">Agregar producto</h2>
+            <form id="product-form">
+                <label for="product-name">Nombre</label>
+                <input id="product-name" name="name" type="text" required>
+
+                <label for="product-description">Descripción</label>
+                <textarea id="product-description" name="description" rows="3" required></textarea>
+
+                <label for="product-price">Precio en pesos</label>
+                <input id="product-price" name="price" type="number" min="0" step="0.01" required>
+
+                <label for="product-discount">Descuento (%)</label>
+                <input id="product-discount" name="discount" type="number" min="0" max="100" step="0.01" required>
+
+                <button type="submit" class="submit-button">Crear producto</button>
+            </form>
+        </section>
+        <p id="create-status" role="status" aria-live="polite"></p>
+        <p id="status" role="status" aria-live="polite">Cargando productos...</p>
+        <p id="delete-status" role="status" aria-live="polite"></p>
+        <ul id="products" aria-label="Lista de productos"></ul>
+    </main>
+
+    <script>
+        const status = document.getElementById("status");
+        const deleteStatus = document.getElementById("delete-status");
+        const productsList = document.getElementById("products");
+        const createProduct = document.getElementById("create-product");
+        const productForm = document.getElementById("product-form");
+        const createStatus = document.getElementById("create-status");
+        const createSubmit = productForm.querySelector('button[type="submit"]');
+        const priceFormatter = new Intl.NumberFormat("es-AR", {
+            style: "currency",
+            currency: "ARS"
+        });
+        let sessionTimer;
+
+        function updateSessionControls() {
+            clearTimeout(sessionTimer);
+            const token = sessionStorage.getItem("token");
+            let expiration = 0;
+
+            if (token) {
+                try {
+                    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+                    const decoded = JSON.parse(atob(payload));
+                    if (typeof decoded.exp === "number" && Number.isFinite(decoded.exp)) {
+                        expiration = decoded.exp * 1000;
+                    }
+                } catch (error) {
+                    console.warn("El token de sesión no tiene un formato válido.", error);
+                }
+            }
+
+            const remaining = expiration - Date.now();
+            createProduct.hidden = remaining <= 0;
+            for (const button of productsList.querySelectorAll(".delete-button")) {
+                button.hidden = remaining <= 0;
+            }
+            if (remaining > 0) {
+                sessionTimer = setTimeout(updateSessionControls, Math.min(remaining, 2147483647));
+            }
+        }
+
+        productForm.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            createStatus.textContent = "";
+            createStatus.classList.remove("error");
+
+            const name = productForm.elements.name.value.trim();
+            const description = productForm.elements.description.value.trim();
+            if (!name || !description) {
+                createStatus.classList.add("error");
+                createStatus.textContent = "Completá el nombre y la descripción.";
+                return;
+            }
+
+            const token = sessionStorage.getItem("token");
+            if (!token) {
+                updateSessionControls();
+                createStatus.classList.add("error");
+                createStatus.textContent = "Iniciá sesión para crear productos.";
+                return;
+            }
+
+            createSubmit.disabled = true;
+            try {
+                const response = await fetch("/api/products/create", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: `Bearer ${token}`
+                    },
+                    body: JSON.stringify({
+                        name,
+                        description,
+                        price: productForm.elements.price.valueAsNumber,
+                        discount: productForm.elements.discount.valueAsNumber
+                    })
+                });
+
+                if (response.status === 401 || response.status === 403) {
+                    sessionStorage.removeItem("token");
+                    updateSessionControls();
+                    throw new Error("Sesión inválida o vencida. Iniciá sesión nuevamente.");
+                }
+                if (!response.ok) {
+                    throw new Error(`No se pudo crear el producto (error ${response.status}).`);
+                }
+
+                productForm.reset();
+                createStatus.textContent = "Producto creado.";
+                await loadProducts();
+            } catch (error) {
+                console.error("Error al crear el producto:", error);
+                createStatus.classList.add("error");
+                createStatus.textContent = error.message || "No se pudo crear el producto.";
+            } finally {
+                createSubmit.disabled = false;
+            }
+        });
+
+        async function loadProducts() {
+            try {
+                const response = await fetch("/api/products");
+                if (!response.ok) {
+                    throw new Error(`Error del servidor: ${response.status}`);
+                }
+
+                const data = await response.json();
+                const products = Array.isArray(data) ? data : data?.products;
+                if (!Array.isArray(products)) {
+                    throw new Error("La respuesta de la API no contiene una lista de productos.");
+                }
+
+                productsList.replaceChildren();
+                status.classList.remove("error");
+                if (products.length === 0) {
+                    status.textContent = "Todavía no hay productos disponibles.";
+                    return;
+                }
+
+                for (const product of products) {
+                    const item = document.createElement("li");
+                    item.className = "product";
+
+                    const name = document.createElement("h2");
+                    name.textContent = product.name ?? "Producto sin nombre";
+
+                    const description = document.createElement("p");
+                    description.className = "product-description";
+                    description.textContent = product.description ?? "Sin descripción";
+
+                    const details = document.createElement("div");
+                    details.className = "product-details";
+                    details.append(name, description);
+
+                    const price = document.createElement("p");
+                    price.className = "product-price";
+                    price.textContent = typeof product.price === "number" && Number.isFinite(product.price)
+                        ? `Precio: ${priceFormatter.format(product.price)}`
+                        : "Precio no disponible";
+
+                    const discount = document.createElement("p");
+                    discount.className = "product-discount";
+                    discount.hidden = product.discount === 0;
+                    discount.textContent = typeof product.discount === "number" && Number.isFinite(product.discount)
+                        ? `Descuento: ${product.discount}%`
+                        : "Descuento no disponible";
+
+                    const pricing = document.createElement("div");
+                    pricing.className = "product-pricing";
+                    pricing.append(price, discount);
+
+                    const deleteButton = document.createElement("button");
+                    deleteButton.type = "button";
+                    deleteButton.className = "delete-button";
+                    deleteButton.hidden = true;
+                    deleteButton.textContent = "Eliminar";
+                    deleteButton.setAttribute("aria-label", `Eliminar ${name.textContent}`);
+                    deleteButton.addEventListener("click", async () => {
+                        deleteStatus.textContent = "";
+                        deleteStatus.classList.remove("error");
+
+                        if (typeof product.id !== "string" || !product.id) {
+                            deleteStatus.classList.add("error");
+                            deleteStatus.textContent = "No se puede eliminar el producto: falta su ID.";
+                            return;
+                        }
+
+                        const token = sessionStorage.getItem("token");
+                        if (!token) {
+                            deleteStatus.classList.add("error");
+                            deleteStatus.textContent = "Iniciá sesión para eliminar productos.";
+                            return;
+                        }
+
+                        if (!window.confirm(`¿Eliminar ${name.textContent}?`)) return;
+
+                        deleteButton.disabled = true;
+                        try {
+                            const response = await fetch(`/api/products/${encodeURIComponent(product.id)}`, {
+                                method: "DELETE",
+                                headers: { Authorization: `Bearer ${token}` }
+                            });
+
+                            if (response.status === 401 || response.status === 403) {
+                                sessionStorage.removeItem("token");
+                                updateSessionControls();
+                                throw new Error("Sesión inválida o vencida. Iniciá sesión nuevamente.");
+                            }
+                            if (!response.ok) {
+                                throw new Error(`No se pudo eliminar el producto (error ${response.status}).`);
+                            }
+
+                            item.remove();
+                            deleteStatus.textContent = "Producto eliminado.";
+                            if (!productsList.children.length) {
+                                status.textContent = "Todavía no hay productos disponibles.";
+                            }
+                        } catch (error) {
+                            console.error("Error al eliminar el producto:", error);
+                            deleteStatus.classList.add("error");
+                            deleteStatus.textContent = error.message || "No se pudo eliminar el producto.";
+                        } finally {
+                            deleteButton.disabled = false;
+                        }
+                    });
+
+                    item.append(details, pricing, deleteButton);
+                    productsList.append(item);
+                }
+
+                status.textContent = "";
+                updateSessionControls();
+            } catch (error) {
+                console.error("No se pudieron cargar los productos:", error);
+                status.classList.add("error");
+                status.textContent = "No se pudieron cargar los productos. Verificá la conexión y la respuesta de la API.";
+            }
+        }
+
+        updateSessionControls();
+        loadProducts();
+    </script>
+</body>
+</html>

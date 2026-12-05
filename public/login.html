@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Iniciar sesión</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body class="login-page">
+    <main>
+        <h1>Iniciar sesión</h1>
+        <p>Ingresá tus credenciales para continuar.</p>
+        <form id="login-form">
+            <label for="email">Correo electrónico</label>
+            <input id="email" name="email" type="email" autocomplete="username" required>
+
+            <label for="password">Contraseña</label>
+            <input id="password" name="password" type="password" autocomplete="current-password" required>
+
+            <p id="login-error" role="alert"></p>
+            <button type="submit" class="submit-button">Ingresar</button>
+        </form>
+        <a class="back-link" href="index.html">Volver a productos</a>
+    </main>
+
+    <script>
+        const loginForm = document.getElementById("login-form");
+        const loginError = document.getElementById("login-error");
+        const loginSubmit = loginForm.querySelector('button[type="submit"]');
+
+        loginForm.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            loginError.textContent = "";
+            loginSubmit.disabled = true;
+
+            try {
+                const response = await fetch("/auth/login", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        email: loginForm.elements.email.value,
+                        password: loginForm.elements.password.value
+                    })
+                });
+
+                if (response.status === 401) {
+                    loginError.textContent = "Correo electrónico o contraseña incorrectos.";
+                    return;
+                }
+                if (!response.ok) {
+                    throw new Error(`Error del servidor: ${response.status}`);
+                }
+
+                const data = await response.json();
+                if (typeof data.token !== "string" || !data.token) {
+                    throw new Error("La respuesta no contiene un token válido.");
+                }
+
+                sessionStorage.setItem("token", data.token);
+                loginForm.reset();
+                window.location.assign("index.html");
+            } catch (error) {
+                console.error("No se pudo iniciar sesión:", error);
+                loginError.textContent = "No se pudo iniciar sesión. Intentá nuevamente.";
+            } finally {
+                loginSubmit.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>
